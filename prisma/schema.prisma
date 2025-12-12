@@ -1,0 +1,398 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  STUDENT
+  EMPLOYER
+  RECRUITER
+  MENTOR
+  ADMIN
+}
+
+enum JobStatus {
+  DRAFT
+  OPEN
+  CLOSED
+  FILLED
+  CANCELLED
+}
+
+enum ApplicationStatus {
+  PENDING
+  REVIEWED
+  SHORTLISTED
+  INTERVIEW_SCHEDULED
+  OFFERED
+  ACCEPTED
+  REJECTED
+  WITHDRAWN
+}
+
+enum LearningPathStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  COMPLETED
+  PAUSED
+}
+
+enum CourseStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum MentorshipSessionStatus {
+  SCHEDULED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum VerificationStatus {
+  PENDING
+  IN_REVIEW
+  APPROVED
+  REJECTED
+}
+
+enum NotificationType {
+  JOB_MATCH
+  APPLICATION_UPDATE
+  MENTORSHIP_REQUEST
+  MESSAGE
+  SYSTEM
+}
+
+model User {
+  id                String    @id @default(cuid())
+  email             String?   @unique
+  phoneNumber       String?   @unique
+  password          String
+  firstName         String
+  lastName          String
+  role              UserRole  @default(STUDENT)
+  bio               String?   @db.Text
+  avatar            String?
+  region            String?   // Selected oblast/region
+  language          String?   @default("en") // en, ru, kk
+  phoneVerified     Boolean   @default(false)
+  emailVerified     Boolean   @default(false)
+  phoneVerificationCode String?
+  phoneVerificationExpires DateTime?
+  githubUsername    String?
+  linkedinUrl       String?
+  portfolioUrl      String?
+  resumeUrl         String?   // S3 URL
+  capabilityMap     Json?     // Psychometric model data
+  isActive          Boolean   @default(true)
+  lastLoginAt       DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  // Relations
+  jobsPosted        Job[]
+  applications      Application[]
+  learningPaths     LearningPath[]
+  coursesEnrolled  CourseEnrollment[]
+  mentorshipSessionsAsMentor MentorshipSession[] @relation("Mentor")
+  mentorshipSessionsAsMentee MentorshipSession[] @relation("Mentee")
+  skillVerifications SkillVerification[]
+  userSkills       UserSkill[]
+  notifications    Notification[]
+  messagesSent     Message[] @relation("Sender")
+  messagesReceived Message[] @relation("Receiver")
+  savedJobs        SavedJob[]
+
+  @@index([email])
+  @@index([phoneNumber])
+  @@index([role])
+  @@index([region])
+  @@index([isActive])
+}
+
+model UserSkill {
+  id          String   @id @default(cuid())
+  userId      String
+  skillName   String
+  level       String   // beginner, intermediate, advanced, expert
+  verified    Boolean  @default(false)
+  verifiedAt  DateTime?
+  score       Int?     // 0-100
+  createdAt   DateTime @default(now())
+
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, skillName])
+  @@index([userId])
+  @@index([skillName])
+  @@index([verified])
+}
+
+model Job {
+  id              String        @id @default(cuid())
+  title           String
+  description     String        @db.Text
+  companyName     String
+  location        String        // City/Region
+  region          String?        // Oblast code
+  employmentType  String        // full-time, part-time, contract, internship
+  salaryMin       Float?
+  salaryMax       Float?
+  currency        String        @default("KZT")
+  requiredSkills  String[]      // Array of skill names
+  preferredSkills String[]      // Array of skill names
+  requirements    String        @db.Text
+  benefits        String?       @db.Text
+  status          JobStatus     @default(DRAFT)
+  employerId      String
+  views           Int           @default(0)
+  applicationsCount Int         @default(0)
+  expiresAt       DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  // Relations
+  employer        User          @relation(fields: [employerId], references: [id])
+  applications    Application[]
+  savedBy         SavedJob[]
+
+  @@index([employerId])
+  @@index([status])
+  @@index([region])
+  @@index([createdAt])
+  @@index([employmentType])
+}
+
+model Application {
+  id              String            @id @default(cuid())
+  jobId           String
+  candidateId     String
+  status          ApplicationStatus @default(PENDING)
+  coverLetter     String?           @db.Text
+  resumeUrl       String?
+  compatibilityScore Float?         // AI-calculated match score 0-100
+  aiAnalysis      Json?             // AI matching analysis
+  interviewScheduledAt DateTime?
+  interviewLink   String?
+  notes           String?           @db.Text
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  // Relations
+  job             Job               @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  candidate       User              @relation(fields: [candidateId], references: [id])
+
+  @@unique([jobId, candidateId])
+  @@index([jobId])
+  @@index([candidateId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model SavedJob {
+  id        String   @id @default(cuid())
+  userId    String
+  jobId     String
+  createdAt DateTime  @default(now())
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  job       Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, jobId])
+  @@index([userId])
+  @@index([jobId])
+}
+
+model LearningPath {
+  id              String              @id @default(cuid())
+  userId          String
+  title           String
+  description     String?             @db.Text
+  goal            String?             // Career goal
+  status          LearningPathStatus  @default(NOT_STARTED)
+  progress        Int                 @default(0) // 0-100
+  milestones      Json                // Array of milestone objects
+  recommendedCourses Json?            // Course recommendations
+  startedAt       DateTime?
+  completedAt     DateTime?
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+
+  // Relations
+  user            User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  courseEnrollments CourseEnrollment[]
+
+  @@index([userId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model Course {
+  id              String        @id @default(cuid())
+  title           String
+  description     String        @db.Text
+  instructor     String
+  category       String
+  skills         String[]      // Skills taught
+  duration       Int?           // hours
+  price          Float?
+  currency       String?        @default("KZT")
+  externalLink   String?        // Link to external course
+  content        Json?          // Course structure/modules
+  status         CourseStatus   @default(DRAFT)
+  enrollmentCount Int           @default(0)
+  rating         Float?         // Average rating
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  // Relations
+  enrollments    CourseEnrollment[]
+
+  @@index([category])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model CourseEnrollment {
+  id              String    @id @default(cuid())
+  userId          String
+  courseId        String
+  learningPathId  String?
+  progress        Int       @default(0) // 0-100
+  completed       Boolean   @default(false)
+  completedAt     DateTime?
+  enrolledAt      DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  // Relations
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course          Course    @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  learningPath    LearningPath? @relation(fields: [learningPathId], references: [id])
+
+  @@unique([userId, courseId])
+  @@index([userId])
+  @@index([courseId])
+  @@index([learningPathId])
+}
+
+model MentorshipSession {
+  id              String                    @id @default(cuid())
+  mentorId        String
+  menteeId        String
+  title           String
+  description     String                    @db.Text
+  topic           String
+  status          MentorshipSessionStatus   @default(SCHEDULED)
+  scheduledAt     DateTime
+  duration        Int                       // minutes
+  meetingLink     String?
+  notes           String?                   @db.Text
+  feedback        String?                   @db.Text
+  rating          Int?                      // 1-5
+  createdAt       DateTime                  @default(now())
+  updatedAt       DateTime                  @updatedAt
+
+  // Relations
+  mentor          User                      @relation("Mentor", fields: [mentorId], references: [id])
+  mentee          User                      @relation("Mentee", fields: [menteeId], references: [id])
+
+  @@index([mentorId])
+  @@index([menteeId])
+  @@index([status])
+  @@index([scheduledAt])
+}
+
+model SkillVerification {
+  id              String              @id @default(cuid())
+  userId          String
+  skillName       String
+  type            String              // test, assignment, portfolio
+  status          VerificationStatus  @default(PENDING)
+  testResults     Json?
+  assignmentUrl   String?
+  portfolioLink   String?
+  aiAnalysis      Json?               // AI-generated analysis
+  reviewerNotes   String?             @db.Text
+  verifiedBy      String?             // Admin/Expert user ID
+  badgeUrl        String?             // Certificate/badge S3 URL
+  submittedAt     DateTime            @default(now())
+  reviewedAt      DateTime?
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+
+  // Relations
+  user            User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([status])
+  @@index([skillName])
+  @@index([type])
+}
+
+model Notification {
+  id              String            @id @default(cuid())
+  userId          String
+  type            NotificationType
+  title           String
+  message         String            @db.Text
+  link            String?
+  read            Boolean           @default(false)
+  readAt          DateTime?
+  createdAt       DateTime          @default(now())
+
+  // Relations
+  user            User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([read])
+  @@index([createdAt])
+  @@index([type])
+}
+
+model Message {
+  id              String    @id @default(cuid())
+  senderId        String
+  receiverId      String
+  content         String    @db.Text
+  read            Boolean   @default(false)
+  readAt          DateTime?
+  createdAt       DateTime  @default(now())
+
+  // Relations
+  sender          User      @relation("Sender", fields: [senderId], references: [id])
+  receiver       User      @relation("Receiver", fields: [receiverId], references: [id])
+
+  @@index([senderId])
+  @@index([receiverId])
+  @@index([read])
+  @@index([createdAt])
+}
+
+model TalentDemandData {
+  id              String    @id @default(cuid())
+  region          String    // Oblast code
+  profession      String
+  jobOpenings     Int
+  demandScore     Int       // 0-100
+  averageSalary   Float
+  currency        String    @default("KZT")
+  growthRate      Float     // Percentage
+  requiredSkills  String[]
+  trendData       Json?     // Historical trend data
+  lastUpdated     DateTime  @default(now())
+  createdAt       DateTime  @default(now())
+
+  @@unique([region, profession])
+  @@index([region])
+  @@index([profession])
+  @@index([demandScore])
+}
